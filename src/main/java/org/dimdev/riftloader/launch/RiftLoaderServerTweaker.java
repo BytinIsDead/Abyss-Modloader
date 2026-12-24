@@ -1,17 +1,14 @@
 package org.dimdev.riftloader.launch;
 
-import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
+import dev.abyssloader.AbyssConstants;
 
+/**
+ * Legacy Rift server tweaker shim.
+ *
+ * @deprecated use {@code --side server}
+ */
+@Deprecated
 public class RiftLoaderServerTweaker extends RiftLoaderTweaker {
-    @Override
-    public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
-        this.args = new ArrayList<>(args);
-
-        addArg("--version", profile);
-    }
-
     @Override
     protected boolean isClient() {
         return false;
@@ -19,6 +16,6 @@ public class RiftLoaderServerTweaker extends RiftLoaderTweaker {
 
     @Override
     public String getLaunchTarget() {
-        return "net.minecraft.server.MinecraftServer";
+        return AbyssConstants.SERVER_MAIN_CLASS;
     }
 }

@@ -1,13 +1,12 @@
 language: java
-jdk: oraclejdk8
+jdk: openjdk17
 
 if: tag IS blank
 git:
   depth: 5
 
-install: ./gradlew setupCIWorkspace
-script: ./gradlew clean build
-after_success: ./gradlew publish
+install: true
+script: ./gradlew build generateLauncherProfiles
 
 before_cache: find $HOME/.gradle/ -name '*.lock' -print -exec rm -f {} \;
 cache:

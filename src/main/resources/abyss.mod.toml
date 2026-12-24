@@ -1,0 +1,9 @@
+# Abyss Loader self-descriptor (found on the classpath during development and launch).
+id = "abyssloader"
+name = "Abyss Loader"
+version = "${version}"
+group = "dev.abyssloader"
+description = "Lightweight mod loader for Minecraft ${minecraft_version} with Rift and Quilt compatibility."
+license = "MIT"
+authors = ["Rift Contributors", "Abyss Loader Contributors"]
+side = "both"

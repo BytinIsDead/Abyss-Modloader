@@ -1,27 +1,21 @@
 package org.dimdev.riftloader.launch;
 
-import org.spongepowered.asm.mixin.MixinEnvironment;
+import dev.abyssloader.AbyssConstants;
 
-import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
-
+/**
+ * Legacy Rift client tweaker shim.
+ *
+ * @deprecated use {@code --side client}
+ */
+@Deprecated
 public class RiftLoaderClientTweaker extends RiftLoaderTweaker {
     @Override
-    public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
-        this.args = new ArrayList<>(args);
-
-        addArg("--version", profile);
-        addArg("--assetsDir", assetsDir.getPath());
+    protected boolean isClient() {
+        return true;
     }
 
     @Override
     public String getLaunchTarget() {
-        return "net.minecraft.client.main.Main";
-    }
-
-    @Override
-    protected boolean isClient() {
-        return true;
+        return AbyssConstants.CLIENT_MAIN_CLASS;
     }
 }

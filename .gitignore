@@ -28,3 +28,6 @@ run
 .DS_Store
 Thumbs.db
 .gradletasknamecache
+
+# Abyss Loader runtime cache
+.abyss/

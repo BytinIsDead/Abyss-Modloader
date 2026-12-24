@@ -1,14 +1,27 @@
 package org.dimdev.riftloader.launch;
 
-import net.minecraft.launchwrapper.ITweaker;
-import net.minecraft.launchwrapper.Launch;
-import net.minecraft.launchwrapper.LaunchClassLoader;
-import org.spongepowered.asm.mixin.MixinEnvironment;
+import dev.abyssloader.AbyssConstants;
+import dev.abyssloader.AbyssLoader;
+import dev.abyssloader.LoadContext;
+import dev.abyssloader.Side;
+import dev.abyssloader.classloader.AbyssClassLoader;
+import dev.abyssloader.launch.LaunchTweaker;
 
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
-public abstract class RiftLoaderTweaker implements ITweaker {
-    public List<String> args;
+/**
+ * Legacy Rift tweaker base class evolved into a {@link LaunchTweaker}. It no
+ * longer depends on LaunchWrapper; {@link dev.abyssloader.AbyssLauncher} reads
+ * {@code --tweakClass} and maps the old tweaker names to sides.
+ *
+ * @deprecated use {@link dev.abyssloader.launch.LaunchTweaker}
+ */
+@Deprecated
+public abstract class RiftLoaderTweaker implements LaunchTweaker {
+    public List<String> args = new ArrayList<>();
 
     protected void addArg(String name, String value) {
         args.add(name);
@@ -17,24 +30,41 @@ public abstract class RiftLoaderTweaker implements ITweaker {
         }
     }
 
-    @Override
-    public void injectIntoClassLoader(LaunchClassLoader classLoader) {
-        // Use the Launch classLoader to load the RiftLoader class. Otherwise identical
-        // classes may not be equal, and 'instanceof' may return false when it should be true.
-        try {
-            Class<?> clazz = Launch.classLoader.findClass("org.dimdev.riftloader.RiftLoader");
-            clazz.getMethod("load", boolean.class).invoke(clazz.getField("instance").get(null), isClient());
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException(e);
+    public void acceptOptions(List<String> args, File gameDir, File assetsDir, String profile) {
+        this.args = new ArrayList<>(args == null ? Collections.emptyList() : args);
+        if (profile != null && !args.contains("--version")) {
+            addArg("--version", profile);
         }
-
-        MixinEnvironment.getDefaultEnvironment().setSide(isClient() ? MixinEnvironment.Side.CLIENT : MixinEnvironment.Side.SERVER);
+        if (assetsDir != null && isClient() && !args.contains("--assetsDir")) {
+            addArg("--assetsDir", assetsDir.getPath());
+        }
     }
 
-    protected abstract boolean isClient();
+    @Override
+    public void injectIntoClassLoader(AbyssClassLoader classLoader) {
+        if (!AbyssLoader.active().isLoaded()) {
+            LoadContext context = LoadContext.defaults(getSide());
+            context.parentClassLoader = classLoader != null ? classLoader.getParent() : null;
+            AbyssLoader.instance.load(context);
+        }
+    }
 
     @Override
-    public String[] getLaunchArguments() {
-        return args.toArray(new String[0]);
+    public Side getSide() {
+        return isClient() ? Side.CLIENT : Side.SERVER;
+    }
+
+    protected boolean isClient() {
+        return true;
+    }
+
+    @Override
+    public String getLaunchTarget() {
+        return getSide() == Side.SERVER ? AbyssConstants.SERVER_MAIN_CLASS : AbyssConstants.CLIENT_MAIN_CLASS;
+    }
+
+    @Override
+    public List<String> getLaunchArguments() {
+        return new ArrayList<>(args);
     }
 }
