@@ -1,132 +1,255 @@
-buildscript {
-    repositories {
-        jcenter()
-        maven { url 'https://www.dimdev.org/maven/' }
-        maven { url 'http://repo.spongepowered.org/maven' }
-        maven { url 'https://plugins.gradle.org/m2/' }
-    }
-    dependencies {
-        classpath 'org.dimdev:ForgeGradle:2.3-SNAPSHOT'
-        classpath 'org.spongepowered:mixingradle:0.6-SNAPSHOT'
-        classpath 'gradle.plugin.com.github.breadmoirai:github-release:2.0.1'
-    }
+plugins {
+    id 'java'
+    id 'xyz.wagyourtail.unimined' version '1.3.15'
 }
 
-apply plugin: 'net.minecraftforge.gradle.tweaker-client'
-apply plugin: 'java'
-apply plugin: 'org.spongepowered.mixin'
-apply plugin: 'maven-publish'
-apply plugin: 'com.github.breadmoirai.github-release'
+group = project.abyss_group
+version = project.abyss_version
 
-def travisBuildNumber = System.getenv('TRAVIS_BUILD_NUMBER')
-def versionSuffix = travisBuildNumber != null ? travisBuildNumber : 'SNAPSHOT'
+base {
+    archivesName = 'abyss-loader'
+}
 
-group 'org.dimdev'
-version '1.0.4-' + versionSuffix
-archivesBaseName = 'Rift'
-
-sourceCompatibility = 1.8
-targetCompatibility = 1.8
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(project.java_version as int)
+    }
+    sourceCompatibility = JavaVersion.toVersion(project.java_version)
+    targetCompatibility = JavaVersion.toVersion(project.java_version)
+    withSourcesJar()
+}
 
 repositories {
     mavenCentral()
-    maven { url 'https://libraries.minecraft.net/' }
-    maven { url 'https://www.dimdev.org/maven/' }
-    maven { url = 'https://repo.spongepowered.org/maven/' }
+    maven {
+        name = 'Fabric'
+        url = uri('https://maven.fabricmc.net/')
+    }
+    maven {
+        name = 'Quilt'
+        url = uri('https://maven.quiltmc.org/repository/release/')
+    }
+    maven {
+        name = 'SpongePowered'
+        url = uri('https://repo.spongepowered.org/repository/maven-public/')
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Minecraft 1.20.1 toolchain (Unimined)
+//
+// Dev namespace: Mojang official mappings ("mojmap").
+// Extra namespace layers: Fabric Intermediary and Quilt Hashed, so the same
+// mapping chain is available for runtime Quilt/Fabric mod remapping.
+// ---------------------------------------------------------------------------
+unimined.minecraft {
+    version = project.minecraft_version
+    side 'COMBINED'
+
+    mappings {
+        mojmap()
+        intermediary()
+        hashed()
+        devNamespace 'mojmap'
+    }
+
+    // Abyss Loader is a launcher/bootstrapper, not a Minecraft mod. Its core
+    // does not reference Minecraft classes directly, so the jar must not be
+    // rewritten into obfuscated names.
+    defaultRemapJar = false
+}
+
+// ---------------------------------------------------------------------------
+// Dependencies (kept deliberately small; MIT / Apache-2.0 where possible)
+// ---------------------------------------------------------------------------
+def loaderDependencies = [
+        "org.ow2.asm:asm:${asm_version}",
+        "org.ow2.asm:asm-commons:${asm_version}",
+        "org.ow2.asm:asm-tree:${asm_version}",
+        "org.ow2.asm:asm-util:${asm_version}",
+        "net.fabricmc:sponge-mixin:${mixin_version}",
+        "net.fabricmc:tiny-remapper:${tiny_remapper_version}",
+        "net.fabricmc:tiny-mappings-parser:${tiny_mappings_parser_version}",
+        "net.fabricmc:access-widener:${access_widener_version}",
+        "com.electronwill.night-config:toml:${night_config_version}",
+        "com.electronwill.night-config:core:${night_config_version}",
+        "com.google.code.gson:gson:${gson_version}",
+        "com.google.guava:guava:${guava_version}",
+]
+
+configurations {
+    // Resolved separately so launcher profiles list only Abyss Loader's own
+    // libraries, not Minecraft or its bundled libraries.
+    abyssLibraries {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = true
+    }
+    // Raw mapping artifacts used to build the embedded runtime remapper maps.
+    abyssMappings {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
 }
 
 dependencies {
-    implementation('org.dimdev:mixin:0.7.11-SNAPSHOT') { transitive = false }
-    implementation('net.minecraft:launchwrapper:1.12') { transitive = false }
-    implementation 'org.ow2.asm:asm:6.2'
-    implementation 'org.ow2.asm:asm-commons:6.2'
+    loaderDependencies.each { dep ->
+        implementation dep
+        abyssLibraries dep
+    }
+
+    // Minecraft / Log4j / Gson / Guava are supplied by the 1.20.1 game runtime.
+    compileOnly "org.apache.logging.log4j:log4j-api:${log4j_version}"
+
+    testImplementation platform("org.junit:junit-bom:${junit_version}")
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation "org.apache.logging.log4j:log4j-api:${log4j_version}"
+    testRuntimeOnly "org.apache.logging.log4j:log4j-core:${log4j_version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    abyssMappings "net.fabricmc:intermediary:${minecraft_version}:v2"
+    abyssMappings "org.quiltmc:hashed:${minecraft_version}"
 }
 
-minecraft {
-    version = '1.13'
-    mappings = 'snapshot_20180908'
-    runDir = 'run'
-    tweakClass = 'org.dimdev.riftloader.launch.RiftLoaderClientTweaker'
-    makeObfSourceJar = false
-
-    replace "@VERSION@", project.version
-    replaceIn "org/dimdev/riftloader/Main.java"
+test {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat 'full'
+    }
 }
 
-mixin {
-    defaultObfuscationEnv notch
-    add sourceSets.main, 'mixins.rift.refmap.json'
+// ---------------------------------------------------------------------------
+// Generated resources
+// ---------------------------------------------------------------------------
+
+// Extract Tiny v2 mapping files (official -> intermediary / official -> hashed)
+// from the Fabric and Quilt mapping artifacts and embed them in the loader jar.
+// They are read at runtime by tiny-mappings-parser + Tiny Remapper.
+def mappingsOutDir = layout.buildDirectory.dir('generated/abyss-mappings')
+def extractAbyssMappings = tasks.register('extractAbyssMappings') {
+    description = 'Extracts Tiny v2 mapping files into the loader resources.'
+    inputs.files(configurations.abyssMappings)
+    outputs.dir(mappingsOutDir)
+    doLast {
+        def outDir = mappingsOutDir.get().asFile
+        project.delete(outDir)
+        outDir.mkdirs()
+
+        configurations.abyssMappings.resolvedConfiguration.resolvedArtifacts.each { artifact ->
+            def id = artifact.moduleVersion.id
+            def fileName = id.group == 'net.fabricmc' ? 'intermediary.tiny' : 'hashed.tiny'
+            def target = new File(outDir, "abyss/mappings/${minecraft_version}/${fileName}")
+            target.parentFile.mkdirs()
+
+            def zip = new java.util.zip.ZipFile(artifact.file)
+            try {
+                def entry = zip.getEntry('mappings/mappings.tiny')
+                if (entry == null) {
+                    throw new GradleException("Mapping artifact ${artifact.file} does not contain mappings/mappings.tiny")
+                }
+                target.withOutputStream { out ->
+                    zip.getInputStream(entry).withCloseable { input -> out << input }
+                }
+            } finally {
+                zip.close()
+            }
+        }
+    }
+}
+
+// Write the library list used by the launcher profile generator.
+// Optional: -Pabyss_library_url=https://repo.example/maven/ points launcher profiles
+// at a Maven repository that hosts the loader jar. Left unset, the loader is a local
+// library (no remote URL), so no custom domain is needed.
+def abyssLibraryUrl = (project.findProperty('abyss_library_url') ?: '').toString().trim()
+def launcherLibrariesDir = layout.buildDirectory.dir('generated/launcher-resources')
+def generateLauncherLibraries = tasks.register('generateLauncherLibraries') {
+    description = 'Generates the dependency manifest used for launcher profile JSON files.'
+    inputs.files(configurations.abyssLibraries)
+    inputs.property('version', project.version)
+    inputs.property('abyss_library_url', abyssLibraryUrl)
+    outputs.dir(launcherLibrariesDir)
+    doLast {
+        def outDir = launcherLibrariesDir.get().asFile
+        project.delete(outDir)
+        def target = new File(outDir, 'abyss/launcher/libraries.json')
+        target.parentFile.mkdirs()
+
+        def repositories = [
+                'net.fabricmc'     : 'https://maven.fabricmc.net/',
+                'org.quiltmc'      : 'https://maven.quiltmc.org/repository/release/',
+                'org.spongepowered': 'https://repo.spongepowered.org/repository/maven-public/',
+        ]
+        def libraries = []
+        def loaderLibrary = [
+                group   : project.abyss_group,
+                artifact: 'abyss-loader',
+                version : project.version.toString(),
+        ]
+        if (!abyssLibraryUrl.isEmpty()) {
+            loaderLibrary.url = abyssLibraryUrl.endsWith('/') ? abyssLibraryUrl : abyssLibraryUrl + '/'
+        }
+        libraries << loaderLibrary
+        configurations.abyssLibraries.resolvedConfiguration.resolvedArtifacts
+                .collect { it.moduleVersion.id }
+                .unique { [it.group, it.name, it.version] }
+                .sort { [it.group, it.name].join(':') }
+                .each { id ->
+                    libraries << [
+                            group   : id.group,
+                            artifact: id.name,
+                            version : id.version,
+                            url     : repositories[id.group] ?: 'https://repo1.maven.org/maven2/',
+                    ]
+                }
+
+        target.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([libraries: libraries]))
+    }
 }
 
 sourceSets {
-    main
-    debug {
-        compileClasspath += main.compileClasspath
+    main {
+        resources {
+            srcDir(files(mappingsOutDir).builtBy(extractAbyssMappings))
+            srcDir(files(launcherLibrariesDir).builtBy(generateLauncherLibraries))
+        }
     }
 }
 
 processResources {
-    filesMatching('profile.json') {
-        expand 'version': project.version
+    filesMatching(['abyss-version.properties', 'abyss.mod.toml']) {
+        expand version: project.version, minecraft_version: project.minecraft_version
     }
-
-    // Re-run this task when these change
-    inputs.property "version", project.version
-    inputs.property "mcversion", project.minecraft.version
+    inputs.property 'version', project.version
+    inputs.property 'minecraft_version', project.minecraft_version
 }
 
 jar {
-    finalizedBy reobfJar
-    manifest.attributes(
-            'Main-Class': 'org.dimdev.riftloader.Main'
-    )
-}
-
-task devJar(type: Jar, dependsOn: classes) {
-    classifier 'dev'
-    from sourceSets.main.output
-}
-
-task sourcesJar(type: Jar, dependsOn: classes) {
-    classifier 'sources'
-    from sourceSets.main.allSource
-}
-
-artifacts {
-    archives jar
-    archives devJar
-    archives sourcesJar
-}
-
-publishing {
-    repositories {
-        maven { url "$buildDir/repo/" }
-        maven {
-            url 'sftp://www.dimdev.org:22/data/www/html/maven/'
-            credentials {
-                username 'www'
-                password System.getenv('dimdev_maven_password')
-            }
-        }
-    }
-
-    publications {
-        mavenJava(MavenPublication) {
-            artifactId = 'rift'
-
-            from components.java
-            artifact devJar
-            artifact sourcesJar
-        }
+    manifest {
+        attributes(
+                'Main-Class': 'dev.abyssloader.AbyssLauncher',
+                'Implementation-Title': 'Abyss Loader',
+                'Implementation-Version': project.version,
+                'Implementation-Vendor': 'Abyss Loader Contributors',
+                'Abyss-Minecraft-Version': project.minecraft_version,
+                'Abyss-Mixin-Version': project.mixin_version
+        )
     }
 }
 
-tasks.publish.dependsOn(tasks.githubRelease)
-githubRelease {
-    token = System.getenv('dimdev_repo_token')
-    owner = 'DimensionalDevelopment'
-    repo = 'Rift'
-    targetCommitish = 'master'
-    prerelease = true
-    releaseAssets = jar.destinationDir.listFiles()
+// Generate build/launcher/dev.abyssloader.json (Prism/MultiMC component) and
+// build/launcher/abyss-loader-1.20.1.json (vanilla launcher version profile).
+tasks.register('generateLauncherProfiles', JavaExec) {
+    description = 'Generates Prism/MultiMC and vanilla launcher profiles for Minecraft 1.20.1.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.abyssloader.launch.LauncherProfileGenerator'
+    args layout.buildDirectory.dir('launcher').get().asFile.absolutePath,
+            project.version.toString(),
+            project.minecraft_version.toString()
+    if (!abyssLibraryUrl.isEmpty()) {
+        systemProperty 'abyss.library.url', abyssLibraryUrl
+    }
 }

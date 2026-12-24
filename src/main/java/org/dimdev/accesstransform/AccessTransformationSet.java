@@ -1,38 +1,53 @@
 package org.dimdev.accesstransform;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-
+/**
+ * Legacy Rift access transformation set. Delegates to
+ * {@link dev.abyssloader.transform.AccessTransformationSet} while preserving
+ * the original API, including Rift's {@code addMimimumAccessLevel} typo.
+ *
+ * @deprecated use {@link dev.abyssloader.transform.AccessTransformationSet}
+ */
+@Deprecated
 public class AccessTransformationSet {
-    private final Map<ElementReference, AccessLevel> transformations = new HashMap<>();
-    private final Set<String> affectedClasses = new HashSet<>();
+    private final dev.abyssloader.transform.AccessTransformationSet delegate;
+
+    public AccessTransformationSet() {
+        this(new dev.abyssloader.transform.AccessTransformationSet());
+    }
+
+    public AccessTransformationSet(dev.abyssloader.transform.AccessTransformationSet delegate) {
+        this.delegate = delegate;
+    }
 
     public void addMimimumAccessLevel(ElementReference elementReference, AccessLevel accessLevel) {
-        transformations.put(elementReference, AccessLevel.union(transformations.get(elementReference), accessLevel));
-        affectedClasses.add(elementReference.kind == ElementReference.Kind.CLASS ? elementReference.name : elementReference.owner);
+        addMinimumAccessLevel(elementReference, accessLevel);
+    }
+
+    public void addMinimumAccessLevel(ElementReference elementReference, AccessLevel accessLevel) {
+        delegate.addMinimumAccessLevel(elementReference.toAbyss(), accessLevel.toAbyss());
+    }
+
+    public void addMimimumAccessLevel(String string) {
+        delegate.addMinimumAccessLevel(string);
     }
 
     public void addMinimumAccessLevel(String string) {
-        string = string.trim();
-        if(string.isEmpty() || string.startsWith("#")) return;
-        int indexOfFirstSpace = string.indexOf(' ');
-        String accessLevel = string.substring(0, indexOfFirstSpace);
-        String elementReference = string.substring(indexOfFirstSpace + 1);
-
-        addMimimumAccessLevel(ElementReference.fromString(elementReference), AccessLevel.fromString(accessLevel));
+        delegate.addMinimumAccessLevel(string);
     }
 
     public AccessLevel getMinimumAccessLevel(ElementReference elementReference) {
-        return transformations.get(elementReference);
+        return AccessLevel.fromAbyss(delegate.getMinimumAccessLevel(elementReference.toAbyss()));
     }
 
     public boolean isClassAffected(String name) {
-        return affectedClasses.contains(name);
+        return delegate.isClassAffected(name);
     }
 
     public boolean isEmpty() {
-        return transformations.size() == 0;
+        return delegate.isEmpty();
+    }
+
+    public dev.abyssloader.transform.AccessTransformationSet toAbyss() {
+        return delegate;
     }
 }
