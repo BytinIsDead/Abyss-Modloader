@@ -1,7 +1,5 @@
 package org.dimdev.accesstransform;
 
-import java.util.Locale;
-
 /**
  * Legacy Rift access level DTO.
  *
@@ -36,13 +34,7 @@ public class AccessLevel {
     }
 
     public static AccessLevel fromString(String string) {
-        string = string.trim().toUpperCase(Locale.ROOT);
-        boolean isFinal = true;
-        if (string.endsWith("-F")) {
-            isFinal = false;
-            string = string.substring(0, string.length() - 2);
-        }
-        return new AccessLevel(Visibility.valueOf(string), isFinal);
+        return fromAbyss(dev.abyssloader.transform.AccessLevel.fromString(string));
     }
 
     public dev.abyssloader.transform.AccessLevel toAbyss() {

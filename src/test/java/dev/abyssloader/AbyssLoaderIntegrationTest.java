@@ -1,5 +1,6 @@
 package dev.abyssloader;
 
+import com.google.gson.JsonSyntaxException;
 import dev.abyssloader.mod.ModFormat;
 import dev.abyssloader.testutil.TestHooks;
 import dev.abyssloader.testutil.TestSupport;
@@ -212,6 +213,195 @@ class AbyssLoaderIntegrationTest {
         assertEquals("a.B", legacyMod.listeners.get(0).className);
         assertEquals("c.D", legacyMod.listeners.get(1).className);
         assertEquals(org.dimdev.riftloader.Side.CLIENT, legacyMod.listeners.get(1).side);
+
+        @SuppressWarnings("deprecation")
+        org.dimdev.riftloader.ModInfo legacyDefaults = org.dimdev.riftloader.ModInfo.GSON.fromJson(
+                "{\"id\":\"legacy2\",\"listeners\":[{\"class\":\"e.F\"}]}",
+                org.dimdev.riftloader.ModInfo.class);
+        assertEquals(org.dimdev.riftloader.Side.BOTH, legacyDefaults.listeners.get(0).side);
+        assertEquals(0, legacyDefaults.listeners.get(0).priority);
+        assertThrows(JsonSyntaxException.class, () -> org.dimdev.riftloader.ModInfo.GSON.fromJson(
+                "{\"id\":\"legacy3\",\"listeners\":[{\"priority\":2}]}",
+                org.dimdev.riftloader.ModInfo.class));
+    }
+
+    @Test
+    void runsListenersByPriorityOnceEach() throws IOException {
+        Path root = TestSupport.tempDir("listener-priority");
+        Path modsDir = Files.createDirectories(root.resolve("mods"));
+        Path srcDir = root.resolve("src");
+        Path classesDir = root.resolve("classes");
+        Files.createDirectories(srcDir.resolve("fixture/prio"));
+        for (String name : List.of("High", "Default", "Tie", "Low", "Duplicate", "ServerOnly")) {
+            Files.writeString(srcDir.resolve("fixture/prio/" + name + "Listener.java"), """
+                    package fixture.prio;
+
+                    import dev.abyssloader.testutil.TestHooks;
+                    import org.dimdev.riftloader.listener.InitializationListener;
+
+                    public class %sListener implements InitializationListener {
+                        @Override
+                        public void onInitialization() {
+                            TestHooks.record("%s");
+                        }
+                    }
+                    """.formatted(name, name.toLowerCase(java.util.Locale.ROOT)));
+        }
+        TestSupport.compileJava(srcDir, classesDir);
+        Map<String, byte[]> classFiles = TestSupport.collectClassFiles(classesDir);
+
+        Map<String, byte[]> firstJar = new LinkedHashMap<>(classFiles);
+        firstJar.put("abyss.mod.toml", TestSupport.utf8("""
+                id = "amod"
+                version = "1.0.0"
+
+                [[listeners]]
+                class = "fixture.prio.LowListener"
+                priority = -5
+
+                [[listeners]]
+                class = "fixture.prio.DefaultListener"
+                priority = 0
+
+                [[listeners]]
+                class = "fixture.prio.DuplicateListener"
+                priority = 1
+
+                [[listeners]]
+                class = "fixture.prio.DuplicateListener"
+                priority = 50
+
+                [[listeners]]
+                class = "fixture.prio.ServerOnlyListener"
+                priority = 100
+                side = "server"
+                """));
+        TestSupport.writeJar(modsDir.resolve("a.jar"), firstJar);
+
+        Map<String, byte[]> secondJar = new LinkedHashMap<>(classFiles);
+        secondJar.put("abyss.mod.toml", TestSupport.utf8("""
+                id = "bmod"
+                version = "1.0.0"
+                depends = ["amod"]
+
+                [[listeners]]
+                class = "fixture.prio.HighListener"
+                priority = 10
+
+                [[listeners]]
+                class = "fixture.prio.TieListener"
+                priority = 0
+                """));
+        TestSupport.writeJar(modsDir.resolve("b.jar"), secondJar);
+
+        LoadContext context = new LoadContext();
+        context.side = Side.CLIENT;
+        context.modsDir = modsDir.toFile();
+        context.cacheDir = root.resolve("cache").toFile();
+        context.configDir = root.resolve("config").toFile();
+        context.remapQuiltMods = false;
+        context.includeClasspathMods = false;
+        context.enableMixin = false;
+        context.parentClassLoader = getClass().getClassLoader();
+
+        AbyssLoader loader = new AbyssLoader();
+        loader.load(context);
+
+        assertEquals(List.of("duplicate", "high", "default", "tie", "low"), List.copyOf(TestHooks.EVENTS));
+    }
+
+    @Test
+    void listenerMayAddAnotherListenerDuringInitialization() throws IOException {
+        Path root = TestSupport.tempDir("listener-add");
+        Path modsDir = Files.createDirectories(root.resolve("mods"));
+        Path srcDir = root.resolve("src");
+        Path classesDir = root.resolve("classes");
+        Files.createDirectories(srcDir.resolve("fixture/add"));
+        Files.writeString(srcDir.resolve("fixture/add/AddingListener.java"), """
+                package fixture.add;
+
+                import dev.abyssloader.testutil.TestHooks;
+                import org.dimdev.riftloader.RiftLoader;
+                import org.dimdev.riftloader.listener.InitializationListener;
+
+                public class AddingListener implements InitializationListener {
+                    @Override
+                    public void onInitialization() {
+                        TestHooks.record("adding");
+                        RiftLoader.instance.addListener(InitializationListener.class,
+                                (InitializationListener) () -> TestHooks.record("late"));
+                    }
+                }
+                """);
+        TestSupport.compileJava(srcDir, classesDir);
+        Map<String, byte[]> entries = new LinkedHashMap<>(TestSupport.collectClassFiles(classesDir));
+        entries.put("abyss.mod.toml", TestSupport.utf8("""
+                id = "addmod"
+                version = "1.0.0"
+
+                [[listeners]]
+                class = "fixture.add.AddingListener"
+                """));
+        TestSupport.writeJar(modsDir.resolve("add.jar"), entries);
+
+        LoadContext context = new LoadContext();
+        context.side = Side.CLIENT;
+        context.modsDir = modsDir.toFile();
+        context.cacheDir = root.resolve("cache").toFile();
+        context.configDir = root.resolve("config").toFile();
+        context.remapQuiltMods = false;
+        context.includeClasspathMods = false;
+        context.enableMixin = false;
+        context.parentClassLoader = getClass().getClassLoader();
+
+        new AbyssLoader().load(context);
+
+        assertEquals(List.of("adding", "late"), List.copyOf(TestHooks.EVENTS));
+    }
+
+    @Test
+    void failedLoadCanBeRetried() throws IOException {
+        Path root = TestSupport.tempDir("retry");
+        Path badMods = Files.createDirectories(root.resolve("badmods"));
+        Map<String, byte[]> bad = new LinkedHashMap<>();
+        bad.put("riftmod.json", TestSupport.utf8("{\"id\":\"broken\",\"listeners\":[{\"priority\":1}]}"));
+        TestSupport.writeJar(badMods.resolve("broken.jar"), bad);
+
+        Path goodMods = Files.createDirectories(root.resolve("goodmods"));
+        Map<String, byte[]> good = new LinkedHashMap<>();
+        good.put("abyss.mod.toml", TestSupport.utf8("id = \"good\"\nversion = \"1.0.0\"\n"));
+        TestSupport.writeJar(goodMods.resolve("good.jar"), good);
+
+        LoadContext badContext = new LoadContext();
+        badContext.side = Side.CLIENT;
+        badContext.modsDir = badMods.toFile();
+        badContext.cacheDir = root.resolve("cache").toFile();
+        badContext.configDir = root.resolve("config").toFile();
+        badContext.remapQuiltMods = false;
+        badContext.includeClasspathMods = false;
+        badContext.enableMixin = false;
+        badContext.parentClassLoader = getClass().getClassLoader();
+
+        AbyssLoader loader = new AbyssLoader();
+        assertThrows(RuntimeException.class, () -> loader.load(badContext));
+        assertTrue(!loader.isLoaded(), "a failed load must not mark the loader as loaded");
+        assertTrue(loader.getMods().isEmpty(), "a failed load must not expose partial mods");
+        assertTrue(loader.getContext() == null, "a failed load must clear its context");
+
+        LoadContext goodContext = new LoadContext();
+        goodContext.side = Side.CLIENT;
+        goodContext.modsDir = goodMods.toFile();
+        goodContext.cacheDir = root.resolve("cache").toFile();
+        goodContext.configDir = root.resolve("config").toFile();
+        goodContext.remapQuiltMods = false;
+        goodContext.includeClasspathMods = false;
+        goodContext.enableMixin = false;
+        goodContext.parentClassLoader = getClass().getClassLoader();
+
+        loader.load(goodContext);
+        assertTrue(loader.isLoaded());
+        assertNotNull(loader.getMod("good"));
+        assertEquals(1, loader.getMods().size());
     }
 
     @Test

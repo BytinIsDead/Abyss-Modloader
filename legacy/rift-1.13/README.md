@@ -1,14 +1,14 @@
 # Legacy Rift 1.13 sources (not compiled)
 
 This directory preserves Rift's original Minecraft 1.13 / 1.13.2 code while Abyss Loader
-targets Minecraft 1.20.1 on Java 17. The files were moved unchanged with `git mv` so Rift's
-history and architecture stay visible; they are **not** part of any Gradle source set. The
-original implementations of classes that now have refactored compatibility shims in
+targets Minecraft 1.20.1 and up on Java 17. The files were moved unchanged with `git mv` so
+Rift's history and architecture stay visible; they are **not** part of any Gradle source set.
+The original implementations of classes that now have refactored compatibility shims in
 `src/main/java/org/dimdev/...` remain available in git history.
 
 Contents:
 
-- `src/main/java` — LaunchWrapper tweakers, the original `RiftLoader`, the 1.13 Mixin hooks and
+- `src/main/java` — the 1.13 Mixin hooks and
   injected methods, Minecraft-dependent listeners, networking, resource pack code and utility
   classes that reference 1.13 Minecraft types.
 - `src/main/resources` — the 1.13 `mixins.rift.core.json`, `mixins.rift.hooks.json`,

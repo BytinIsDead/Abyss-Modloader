@@ -1,10 +1,10 @@
 # Abyss Loader
 
-Abyss Loader is a lightweight mod loader for **Minecraft 1.20.1 on Java 17**, built by
+Abyss Loader is a lightweight mod loader for **Minecraft 1.20.1 and up on Java 17**, built by
 modernizing [DimensionalDevelopment/Rift](https://github.com/DimensionalDevelopment/Rift)
 in place. It keeps Rift's MIT license, small dependency footprint, `riftmod.json`
 manifest support, listener interfaces and compatibility shims, and adds native
-**Quilt 1.20.1 mod compatibility** (mod discovery, runtime Tiny Remapper remapping with a
+**Quilt mod compatibility** (mod discovery, runtime Tiny Remapper remapping with a
 SHA-256 cache, Mixin, access wideners and launcher profiles).
 
 ## Architecture
@@ -16,8 +16,8 @@ SHA-256 cache, Mixin, access wideners and launcher profiles).
 | Class loading | `dev.abyssloader.classloader.AbyssClassLoader` | Child-first `URLClassLoader` for mods and Minecraft classes. Before `defineClass` it applies access transformers/access wideners, then Sponge Mixin transformation. |
 | Mixin | `dev.abyssloader.mixin.*` | `AbyssMixinService`, bootstrap, platform agent and global property service for Mixin 0.8.5 (Sponge Mixin 0.12.5) on Java 17. |
 | Mod formats | `dev.abyssloader.mod.*` | Parses `abyss.mod.toml`, `riftmod.json` and `quilt.mod.json` (`schema_version: 1`) from `./mods/*.jar`, including nested `META-INF/jars/*.jar`. |
-| Runtime remapping | `dev.abyssloader.remap.*` | Tiny Remapper + MixinExtension remaps Quilt mod classes, Mixin annotations, refmaps and access wideners from Hashed/Intermediary to official 1.20.1 names, cached in `.abyss/cache/` by SHA-256. |
-| Launcher profiles | `dev.abyssloader.launch.LauncherProfileGenerator` | Generates Prism/MultiMC `dev.abyssloader.json` and the vanilla launcher profile for 1.20.1. |
+| Runtime remapping | `dev.abyssloader.remap.*` | Tiny Remapper + MixinExtension remaps Quilt mod classes, Mixin annotations, refmaps and access wideners from Hashed/Intermediary to official names (bundled mappings: 1.20.1), cached in `.abyss/cache/` by SHA-256. |
+| Launcher profiles | `dev.abyssloader.launch.LauncherProfileGenerator` | Generates Prism/MultiMC `dev.abyssloader.json` and the vanilla launcher profile for the base version (1.20.1 by default). |
 | Rift compatibility | `org.dimdev.riftloader.*`, `org.dimdev.accesstransform.*`, `org.dimdev.rift.Rift` | Shims for `riftmod.json`, `RiftLoader`, `RiftAccessTransformer`, tweaker classes and legacy listener lookup. Listener interfaces that do not use Minecraft 1.13 types stay unchanged; the others are preserved in `legacy/`. |
 
 ## Build
@@ -45,11 +45,11 @@ Run the tests with `./gradlew test`.
 
 ## Running
 
-Put the Abyss Loader jar, its libraries and the Minecraft 1.20.1 client (or server) jar
+Put the Abyss Loader jar, its libraries and the Minecraft 1.20.1+ client (or server) jar
 on the classpath:
 
 ```bash
-java -cp "build/libs/abyss-loader-2.0.0.jar:<libraries>:<minecraft-1.20.1.jar>" \
+java -cp "build/libs/abyss-loader-2.0.0.jar:<libraries>:<minecraft.jar>" \
   dev.abyssloader.AbyssLauncher [abyss options] <minecraft args>
 ```
 
@@ -65,7 +65,7 @@ or `--server` (a bare `--server`; `--server <host>` is still passed to the clien
 | `--modsDir <dir>` | Mod directory (default `<gameDir>/mods`, else `./mods`). |
 | `--configDir <dir>` | Config directory (default `<gameDir>/config`, else `./config`). |
 | `--cacheDir <dir>` | Remap cache directory (default `<gameDir>/.abyss/cache`). |
-| `--gameJar <jar>` | Minecraft 1.20.1 game jar to load. |
+| `--gameJar <jar>` | Minecraft 1.20.1+ game jar to load. |
 | `--mainClass <class>` | Override the game main class. |
 | `--no-remap` | Disable Quilt runtime remapping. |
 | `--no-mixin` | Disable Sponge Mixin. |
@@ -79,7 +79,10 @@ Legacy Rift `--tweakClass` arguments are accepted: the tweaker class is recorded
 
 ## Launcher profiles
 
-`./gradlew generateLauncherProfiles` writes both files to `build/launcher/`:
+`./gradlew generateLauncherProfiles` writes both files to `build/launcher/`. This build
+uses Minecraft 1.20.1 as its base version: the bundled runtime mappings and generated
+profiles target 1.20.1. Running the loader on newer Minecraft versions needs matching
+mapping data; the bundled 1.20.1 mappings do not cover newer versions.
 
 - **Prism Launcher / MultiMC**: `dev.abyssloader.json` — component with `uid`
   `dev.abyssloader`, `mainClass` `dev.abyssloader.AbyssLauncher`, `requires`
@@ -198,6 +201,10 @@ wideners, listeners or entrypoints.
   Abyss's Mixin service before `MixinBootstrap.init()`. Mod Mixin configs are added
   through the Mixin environment, then the platform is injected and the environment moves
   to `DEFAULT` before Rift listeners, Quilt entrypoints or any Minecraft class run.
+- **Listener order**: higher listener `priority` values run first. Equal priorities keep
+  mod and declaration order, and a listener class listed more than once runs once.
+- **Nested class rules**: class access rules also update `InnerClasses` entries so
+  reflection sees the new visibility on nested classes.
 
 ## Rift compatibility and legacy sources
 
@@ -211,7 +218,7 @@ wideners, listeners or entrypoints.
   `org.dimdev.utils.*`) stay unchanged, with `ReflectionUtils.addURLToClasspath` made a safe
   no-op on Java 17. The other 24 `org.dimdev.rift.listener.*` interfaces referenced
   Minecraft 1.13 classes (for example `BiomeAdder`, `ArgumentTypeAdder`); they are kept in
-  `legacy/rift-1.13/` and are not available on 1.20.1.
+  `legacy/rift-1.13/` and are not available on 1.20.1+.
 - Rift's 1.13-only Mixin hooks, injected methods, GUI installer, networking and test mod
   are preserved, uncompiled, under [`legacy/rift-1.13/`](legacy/rift-1.13/README.md).
 - [`docs/RIFT_CLASS_MAP.md`](docs/RIFT_CLASS_MAP.md) maps all 117 original source files

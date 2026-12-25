@@ -5,6 +5,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InnerClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
 /**
@@ -35,7 +36,33 @@ public class AccessTransformer {
         ClassReader reader = new ClassReader(bytes);
         reader.accept(clazz, 0);
 
-        clazz.access = getNewAccessLevel(new ElementReference(ElementReference.Kind.CLASS, null, internalName, null), clazz.access);
+        boolean hasOwnInnerClassEntry = false;
+        if (clazz.innerClasses != null) {
+            for (InnerClassNode innerClass : clazz.innerClasses) {
+                if (internalName.equals(innerClass.name)) {
+                    hasOwnInnerClassEntry = true;
+                    break;
+                }
+            }
+        }
+
+        int newClassAccess = getNewAccessLevel(
+                new ElementReference(ElementReference.Kind.CLASS, null, internalName, null), clazz.access);
+        clazz.access = sanitizeClassAccess(newClassAccess, hasOwnInnerClassEntry);
+
+        // Nested-class visibility is stored in the InnerClasses attribute, not
+        // only in the class's own access flags. Update every matching entry so
+        // reflection and Class.getModifiers() see the transformed visibility.
+        if (clazz.innerClasses != null) {
+            for (InnerClassNode innerClass : clazz.innerClasses) {
+                if (innerClass.name == null) {
+                    continue;
+                }
+                innerClass.access = getNewAccessLevel(
+                        new ElementReference(ElementReference.Kind.CLASS, null, innerClass.name, null),
+                        innerClass.access);
+            }
+        }
 
         for (FieldNode field : clazz.fields) {
             field.access = getNewAccessLevel(
@@ -52,6 +79,23 @@ public class AccessTransformer {
         ClassWriter writer = new ClassWriter(0);
         clazz.accept(writer);
         return writer.toByteArray();
+    }
+
+    /**
+     * Top-level classes can only be public or package-private. A rule that asks
+     * for protected access on a top-level class is promoted to public (the
+     * nearest valid access level that still satisfies the minimum). Nested
+     * classes carry their visibility in the InnerClasses attribute instead of
+     * their own class access flags.
+     */
+    private static int sanitizeClassAccess(int access, boolean nested) {
+        if ((access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) == 0) {
+            return access;
+        }
+        if (!nested && (access & Opcodes.ACC_PROTECTED) != 0) {
+            return (access & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PUBLIC;
+        }
+        return access & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED);
     }
 
     private int getNewAccessLevel(ElementReference elementReference, int access) {

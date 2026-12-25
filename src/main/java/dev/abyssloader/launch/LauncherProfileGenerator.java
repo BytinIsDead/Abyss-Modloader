@@ -22,7 +22,8 @@ import java.util.List;
 
 /**
  * Generates Prism Launcher / MultiMC component JSON ({@code dev.abyssloader.json})
- * and a vanilla launcher version profile for Minecraft 1.20.1.
+ * and a vanilla launcher version profile for Minecraft 1.20.1 and up. The
+ * generated files use {@code mcVersion} (1.20.1 by default) as their base version.
  */
 public final class LauncherProfileGenerator {
     public static final String UID = "dev.abyssloader";
@@ -113,7 +114,7 @@ public final class LauncherProfileGenerator {
         return target;
     }
 
-    /** Vanilla launcher version profile inheriting from Minecraft 1.20.1. */
+    /** Vanilla launcher version profile inheriting from the requested base Minecraft version. */
     public static Path generateVanillaVersion(File outDir, String version, String mcVersion) throws IOException {
         Files.createDirectories(outDir.toPath());
         Path target = outDir.toPath().resolve(vanillaVersionId(mcVersion) + ".json");

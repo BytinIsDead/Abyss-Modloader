@@ -28,21 +28,22 @@ public class ElementReference {
     }
 
     public static ElementReference fromString(String string) {
-        String cleaned = string;
-        int hash = cleaned.indexOf('#');
-        if (hash >= 0) {
-            cleaned = cleaned.substring(0, hash).trim();
+        dev.abyssloader.transform.ElementReference reference =
+                dev.abyssloader.transform.ElementReference.fromString(string);
+        return fromAbyss(reference);
+    }
+
+    public static ElementReference fromAbyss(dev.abyssloader.transform.ElementReference reference) {
+        if (reference == null) {
+            return null;
         }
-        String[] split = cleaned.split("\\s+");
-        switch (split[0]) {
-            case "class":
-                return new ElementReference(Kind.CLASS, null, split[1], null);
-            case "method":
-                return new ElementReference(Kind.METHOD, split[1], split[2], split[3]);
-            case "field":
-                return new ElementReference(Kind.FIELD, split[1], split[2], split[3]);
+        switch (reference.kind) {
+            case CLASS:
+                return new ElementReference(Kind.CLASS, null, reference.name, null);
+            case METHOD:
+                return new ElementReference(Kind.METHOD, reference.owner, reference.name, reference.desc);
             default:
-                throw new RuntimeException("Unknown element type '" + split[0] + "'");
+                return new ElementReference(Kind.FIELD, reference.owner, reference.name, reference.desc);
         }
     }
 

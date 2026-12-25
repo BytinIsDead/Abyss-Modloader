@@ -63,6 +63,9 @@ public class AbyssLoader {
     private LoadContext context;
     private Side side = Side.CLIENT;
     private boolean loaded;
+    private boolean loading;
+    private boolean mixinStarted;
+    private boolean terminalFailure;
 
     private File modsDir = new File("mods");
     private File configDir = new File("config");
@@ -95,12 +98,54 @@ public class AbyssLoader {
     }
 
     public synchronized void load(LoadContext loadContext) {
-        if (loaded) {
-            throw new IllegalStateException("Already loaded");
+        if (terminalFailure) {
+            throw new IllegalStateException("Loader failed after Mixin initialization and cannot be retried");
         }
-        loaded = true;
+        if (loaded || loading) {
+            throw new IllegalStateException(loading ? "Loading already in progress" : "Already loaded");
+        }
+        loading = true;
+        AbyssLoader previousActive = active;
         active = this;
+        try {
+            resetState();
+            doLoad(loadContext);
+            loaded = true;
+        } catch (Throwable t) {
+            active = previousActive;
+            boolean retryUnsafe = mixinStarted;
+            resetState();
+            // Mixin's bootstrap and registered configurations are global JVM
+            // state, so a failure after Mixin started cannot be rolled back.
+            terminalFailure = retryUnsafe;
+            throw t;
+        } finally {
+            loading = false;
+        }
+    }
 
+    /** Clears per-load state so a loader whose pre-Mixin load failed can be retried. */
+    private void resetState() {
+        context = null;
+        side = Side.CLIENT;
+        mixinStarted = false;
+        modsDir = new File("mods");
+        configDir = new File("config");
+        cacheDir = new File(".abyss/cache");
+        modInfoMap.clear();
+        listenerClasses.clear();
+        listenerInstanceMap.clear();
+        listeners.clear();
+        customListenerInstances.clear();
+        mixinConfigs.clear();
+        accessTransformer = null;
+        accessWidener = null;
+        accessWidenerTransformer = null;
+        classLoader = null;
+        remapper = null;
+    }
+
+    private void doLoad(LoadContext loadContext) {
         this.context = loadContext != null ? loadContext : LoadContext.defaults(Side.CLIENT);
         this.side = this.context.side == null ? Side.CLIENT : this.context.side;
         this.modsDir = this.context.modsDir != null ? this.context.modsDir : new File("mods");
@@ -173,6 +218,7 @@ public class AbyssLoader {
         }
 
         boolean mixinActive = this.context.enableMixin;
+        mixinStarted = mixinActive;
         if (mixinActive) {
             try {
                 if (!AbyssMixins.isBootstrapped()) {
@@ -381,29 +427,71 @@ public class AbyssLoader {
     // Rift listeners and Quilt entrypoints
     // ------------------------------------------------------------------
     private void initListeners(List<ModInfo> mods) {
+        // Keep the highest-priority copy of each listener class, then run higher
+        // priorities first. The sort is stable, so equal priorities stay in mod
+        // and declaration order (matching Chocohead's Rift fix).
+        Map<String, ModInfo.Listener> selected = new LinkedHashMap<>();
         for (ModInfo mod : mods) {
+            if (mod.listeners == null) {
+                continue;
+            }
             for (ModInfo.Listener listener : mod.listeners) {
+                if (listener == null || listener.className == null || listener.className.isBlank()) {
+                    LOGGER.warn("Ignoring a listener with no class name in mod '{}'", mod.id);
+                    continue;
+                }
+                String className = listener.className.trim();
                 Side listenerSide = listener.side == null ? Side.BOTH : listener.side;
                 if (!listenerSide.includes(side)) {
                     continue;
                 }
-                try {
-                    Class<?> listenerClass = Class.forName(listener.className, false, classLoader);
-                    listenerClasses.add(listenerClass);
-                } catch (ClassNotFoundException | LinkageError e) {
-                    throw new RuntimeException("Failed to find listener class " + listener.className
-                            + " from mod '" + mod.id + "'", e);
+                ModInfo.Listener previous = selected.get(className);
+                if (previous != null) {
+                    LOGGER.warn("Listener class '{}' is listed more than once; it will run once", className);
+                    if (listener.priority > previous.priority) {
+                        selected.put(className, listener);
+                    }
+                    continue;
                 }
+                selected.put(className, listener);
             }
         }
 
-        for (InitializationListener listener : getListeners(InitializationListener.class)) {
+        List<ModInfo.Listener> ordered = new ArrayList<>(selected.values());
+        ordered.sort((first, second) -> Integer.compare(second.priority, first.priority));
+        for (ModInfo.Listener listener : ordered) {
+            String className = listener.className.trim();
+            try {
+                Class<?> listenerClass = Class.forName(className, false, classLoader);
+                listenerClasses.add(listenerClass);
+            } catch (ClassNotFoundException | LinkageError e) {
+                ModInfo owner = findListenerOwner(mods, listener);
+                throw new RuntimeException("Failed to find listener class " + className
+                        + (owner != null ? " from mod '" + owner.id + "'" : ""), e);
+            }
+        }
+
+        // Iterate by index over the live list so a listener may call addListener
+        // during initialization without a ConcurrentModificationException, and
+        // the added listener is initialized in the same pass.
+        List<InitializationListener> initializationListeners = getListeners(InitializationListener.class);
+        for (int index = 0; index < initializationListeners.size(); index++) {
+            InitializationListener listener = initializationListeners.get(index);
             try {
                 listener.onInitialization();
             } catch (RuntimeException e) {
                 throw new RuntimeException("InitializationListener " + listener.getClass().getName() + " failed", e);
             }
         }
+    }
+
+    private static ModInfo findListenerOwner(List<ModInfo> mods, ModInfo.Listener listener) {
+        for (ModInfo mod : mods) {
+            if (mod.listeners != null && mod.listeners.contains(listener)) {
+                return mod;
+            }
+        }
+        return null;
     }
 
     private void invokeEntrypoints(List<ModInfo> mods) {

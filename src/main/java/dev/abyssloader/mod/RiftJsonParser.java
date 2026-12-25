@@ -51,17 +51,21 @@ public final class RiftJsonParser {
                 for (Object item : ModParseUtil.asList(listeners)) {
                     if (item instanceof String) {
                         String className = ((String) item).trim();
-                        if (!className.isEmpty()) {
-                            mod.listeners.add(new ModInfo.Listener(className));
+                        if (className.isEmpty()) {
+                            throw new IllegalArgumentException("Listener class name must not be empty");
                         }
+                        mod.listeners.add(new ModInfo.Listener(className));
                     } else if (item instanceof Map) {
                         Map<String, Object> spec = ModParseUtil.asMap(item);
                         String className = ModParseUtil.string(spec, "class", "className");
-                        if (className != null && !className.isBlank()) {
-                            int priority = ModParseUtil.intValue(ModParseUtil.first(spec, "priority"), 0);
-                            Side side = ModParseUtil.side(ModParseUtil.first(spec, "side"), Side.BOTH);
-                            mod.listeners.add(new ModInfo.Listener(className.trim(), priority, side));
+                        if (className == null || className.isBlank()) {
+                            throw new IllegalArgumentException("Listener object is missing a non-empty 'class' field");
                         }
+                        int priority = ModParseUtil.intValue(ModParseUtil.first(spec, "priority"), 0);
+                        Side side = ModParseUtil.side(ModParseUtil.first(spec, "side"), Side.BOTH);
+                        mod.listeners.add(new ModInfo.Listener(className.trim(), priority, side));
+                    } else {
+                        throw new IllegalArgumentException("Listener entry must be a class name string or an object");
                     }
                 }
             }

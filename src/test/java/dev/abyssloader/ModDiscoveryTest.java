@@ -177,6 +177,68 @@ class ModDiscoveryTest {
     }
 
     @Test
+    void listenerObjectDefaultsSideAndRejectsMissingClass() throws IOException {
+        Path root = TestSupport.tempDir("listener-defaults");
+        Path modsDir = Files.createDirectories(root.resolve("mods"));
+        Map<String, byte[]> riftEntries = new LinkedHashMap<>();
+        riftEntries.put("riftmod.json", TestSupport.utf8("""
+                {
+                  "id": "listenerdefaults",
+                  "listeners": [
+                    {"class": "com.example.NoSide"},
+                    {"class": "com.example.WithSide", "priority": 4, "side": "server"}
+                  ]
+                }
+                """));
+        TestSupport.writeJar(modsDir.resolve("ok-rift.jar"), riftEntries);
+        Map<String, byte[]> tomlEntries = new LinkedHashMap<>();
+        tomlEntries.put("abyss.mod.toml", TestSupport.utf8("""
+                id = "tomldefaults"
+
+                [[listeners]]
+                class = "com.example.TomlNoSide"
+                """));
+        TestSupport.writeJar(modsDir.resolve("ok-toml.jar"), tomlEntries);
+
+        ModDiscoverer discoverer = new ModDiscoverer(modsDir.toFile(), root.resolve("cache").toFile(), Side.CLIENT,
+                getClass().getClassLoader(), false);
+        List<ModInfo> mods = discoverer.discover();
+        ModInfo mod = mods.stream().filter(candidate -> "listenerdefaults".equals(candidate.id)).findFirst().orElseThrow();
+        assertEquals(2, mod.listeners.size());
+        assertEquals(Side.BOTH, mod.listeners.get(0).side);
+        assertEquals(0, mod.listeners.get(0).priority);
+        assertEquals(Side.SERVER, mod.listeners.get(1).side);
+        assertEquals(4, mod.listeners.get(1).priority);
+        ModInfo toml = mods.stream().filter(candidate -> "tomldefaults".equals(candidate.id)).findFirst().orElseThrow();
+        assertEquals(1, toml.listeners.size());
+        assertEquals(Side.BOTH, toml.listeners.get(0).side);
+
+        assertModDiscoveryFails("listener-missing-class", "riftmod.json",
+                "{\"id\":\"badrift\",\"listeners\":[{\"priority\":1}]}", "class");
+        assertModDiscoveryFails("listener-bad-rift-type", "riftmod.json",
+                "{\"id\":\"badrift\",\"listeners\":[123]}", "listener");
+        assertModDiscoveryFails("listener-bad-rift-string", "riftmod.json",
+                "{\"id\":\"badrift\",\"listeners\":[\" \"]}", "empty");
+        assertModDiscoveryFails("listener-bad-toml", "abyss.mod.toml",
+                "id = \"badabyss\"\n[[listeners]]\npriority = 1\n", "class");
+        assertModDiscoveryFails("listener-bad-toml-type", "abyss.mod.toml",
+                "id = \"badabyss\"\nlisteners = [123]\n", "listener");
+    }
+
+    private static void assertModDiscoveryFails(String prefix, String manifestName, String manifest,
+                                                String expectedMessagePart) throws IOException {
+        Path root = TestSupport.tempDir(prefix);
+        Path modsDir = Files.createDirectories(root.resolve("mods"));
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put(manifestName, TestSupport.utf8(manifest));
+        TestSupport.writeJar(modsDir.resolve("bad.jar"), entries);
+        ModDiscoverer discoverer = new ModDiscoverer(modsDir.toFile(), root.resolve("cache").toFile(), Side.CLIENT,
+                ModDiscoveryTest.class.getClassLoader(), false);
+        RuntimeException error = assertThrows(RuntimeException.class, discoverer::discover);
+        assertTrue(error.getMessage() != null && error.getMessage().contains(expectedMessagePart), error.getMessage());
+    }
+
+    @Test
     void duplicateModIdThrows() throws IOException {
         Path root = TestSupport.tempDir("duplicate");
         Path modsDir = Files.createDirectories(root.resolve("mods"));
