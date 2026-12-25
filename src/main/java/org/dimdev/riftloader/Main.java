@@ -25,7 +25,7 @@ public class Main {
             Path json = LauncherProfileGenerator.installVanillaProfile(
                     minecraftDir, AbyssConstants.version(), AbyssConstants.minecraftVersion());
             System.out.println("Installed Abyss Loader " + AbyssConstants.version()
-                    + " for Minecraft " + AbyssConstants.minecraftVersion() + " into " + json);
+                    + " for Minecraft " + AbyssConstants.minecraftVersion() + "+ into " + json);
             return;
         }
         if (args[0].equals("--server")) {

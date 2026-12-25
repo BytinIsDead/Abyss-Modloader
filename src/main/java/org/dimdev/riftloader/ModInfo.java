@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSerializer;
+import com.google.gson.JsonSyntaxException;
 import com.google.gson.annotations.SerializedName;
 
 import java.io.File;
@@ -29,10 +30,29 @@ public class ModInfo {
                 return PLAIN_GSON.toJsonTree(listener);
             })
             .registerTypeAdapter(Listener.class, (JsonDeserializer<Listener>) (json, type, context) -> {
-                if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) {
-                    return new Listener(json.getAsString());
+                if (json == null || json.isJsonNull()) {
+                    throw new JsonSyntaxException("Listener must be a class name string or an object");
                 }
-                return PLAIN_GSON.fromJson(json, type);
+                if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) {
+                    String className = json.getAsString();
+                    if (className == null || className.isBlank()) {
+                        throw new JsonSyntaxException("Listener class name must not be empty");
+                    }
+                    return new Listener(className.trim());
+                }
+                if (!json.isJsonObject()) {
+                    throw new JsonSyntaxException("Listener must be a class name string or an object");
+                }
+                Listener listener = PLAIN_GSON.fromJson(json, Listener.class);
+                if (listener.className == null || listener.className.isBlank()) {
+                    throw new JsonSyntaxException("Listener object is missing a non-empty 'class' field");
+                }
+                listener.className = listener.className.trim();
+                // Gson bypasses field initializers, so an omitted side arrives as null.
+                if (listener.side == null) {
+                    listener.side = Side.BOTH;
+                }
+                return listener;
             })
             .create();
 

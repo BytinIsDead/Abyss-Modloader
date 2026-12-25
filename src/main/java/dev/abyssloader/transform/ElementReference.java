@@ -37,20 +37,23 @@ public class ElementReference {
         }
         cleaned = cleaned.trim();
         String[] split = cleaned.isEmpty() ? new String[0] : cleaned.split("\\s+");
-        if (split.length < 2) {
+        if (split.length == 0) {
             throw new RuntimeException("Invalid access transformation: '" + string + "'");
         }
 
         switch (split[0]) {
             case "class":
+                if (split.length != 2) {
+                    throw new RuntimeException("Invalid class access transformation: '" + string + "'");
+                }
                 return new ElementReference(Kind.CLASS, null, normalize(split[1]), null);
             case "method":
-                if (split.length < 4) {
+                if (split.length != 4) {
                     throw new RuntimeException("Invalid method access transformation: '" + string + "'");
                 }
                 return new ElementReference(Kind.METHOD, normalize(split[1]), split[2], split[3]);
             case "field":
-                if (split.length < 4) {
+                if (split.length != 4) {
                     throw new RuntimeException("Invalid field access transformation: '" + string + "'");
                 }
                 return new ElementReference(Kind.FIELD, normalize(split[1]), split[2], split[3]);

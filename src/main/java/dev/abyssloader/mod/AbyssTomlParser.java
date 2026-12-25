@@ -84,15 +84,22 @@ public final class AbyssTomlParser {
         }
         for (Object item : ModParseUtil.asList(raw)) {
             if (item instanceof String) {
-                mod.listeners.add(new ModInfo.Listener(((String) item).trim()));
+                String className = ((String) item).trim();
+                if (className.isEmpty()) {
+                    throw new IllegalArgumentException("Listener class name must not be empty");
+                }
+                mod.listeners.add(new ModInfo.Listener(className));
             } else if (item instanceof Map) {
                 Map<String, Object> spec = ModParseUtil.asMap(item);
                 String className = ModParseUtil.string(spec, "class", "className");
-                if (className != null && !className.isBlank()) {
-                    int priority = ModParseUtil.intValue(ModParseUtil.first(spec, "priority"), 0);
-                    Side side = ModParseUtil.side(ModParseUtil.first(spec, "side", "environment"), Side.BOTH);
-                    mod.listeners.add(new ModInfo.Listener(className.trim(), priority, side));
+                if (className == null || className.isBlank()) {
+                    throw new IllegalArgumentException("Listener entry is missing a non-empty 'class' field");
                 }
+                int priority = ModParseUtil.intValue(ModParseUtil.first(spec, "priority"), 0);
+                Side side = ModParseUtil.side(ModParseUtil.first(spec, "side", "environment"), Side.BOTH);
+                mod.listeners.add(new ModInfo.Listener(className.trim(), priority, side));
+            } else {
+                throw new IllegalArgumentException("Listener entry must be a class name string or an object");
             }
         }
     }

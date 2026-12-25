@@ -21,7 +21,7 @@ The moved 1.13-specific sources also include `src/debug` (test mod) and the orig
 
 ## Architecture evolution
 
-| Rift (1.13) | Abyss Loader (1.20.1 / Java 17) |
+| Rift (1.13) | Abyss Loader (1.20.1+ / Java 17) |
 | --- | --- |
 | ForgeGradle + MCP (2018) | Gradle 8 + Unimined 1.3.15, Mojang official mappings layered with Quilt Hashed + Intermediary |
 | `LaunchWrapper` / `ITweaker` (`RiftLoaderTweaker`, `RiftMixinTweaker`) | `dev.abyssloader.AbyssLauncher` + `dev.abyssloader.launch.LaunchOptions` (`--tweakClass` is still recognised for old launch scripts) |

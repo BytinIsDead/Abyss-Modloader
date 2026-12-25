@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
@@ -85,7 +86,7 @@ public final class AbyssLauncher {
             mainClass = Class.forName(mainClassName, true, classLoader);
         } catch (ClassNotFoundException e) {
             throw new ClassNotFoundException("Could not find Minecraft main class '" + mainClassName
-                    + "'. Add the 1.20.1 game jar to the classpath or pass --gameJar <path>.", e);
+                    + "'. Add the Minecraft 1.20.1+ game jar to the classpath or pass --gameJar <path>.", e);
         }
         Method main = mainClass.getMethod("main", String[].class);
         try {
@@ -113,7 +114,7 @@ public final class AbyssLauncher {
                     continue;
                 }
                 File file = new File(entry);
-                if (!file.isFile() || !file.getName().toLowerCase().endsWith(".jar")) {
+                if (!file.isFile() || !file.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) {
                     continue;
                 }
                 try (ZipFile zip = new ZipFile(file)) {
@@ -132,7 +133,8 @@ public final class AbyssLauncher {
     }
 
     public static void printUsage() {
-        System.out.println("Abyss Loader " + AbyssConstants.version() + " for Minecraft " + AbyssConstants.minecraftVersion());
+        System.out.println("Abyss Loader " + AbyssConstants.version() + " for Minecraft "
+                + AbyssConstants.minecraftVersion() + "+");
         System.out.println("Usage: java -cp <classpath> " + AbyssLauncher.class.getName() + " [abyss options] <minecraft args>");
         System.out.println();
         System.out.println("Abyss Loader options:");
@@ -141,7 +143,7 @@ public final class AbyssLauncher {
         System.out.println("  --modsDir <dir>            Mod directory (default: <gameDir>/mods)");
         System.out.println("  --configDir <dir>          Config directory (default: <gameDir>/config)");
         System.out.println("  --cacheDir <dir>           Remap cache directory (default: <gameDir>/.abyss/cache)");
-        System.out.println("  --gameJar <jar>            Minecraft 1.20.1 game jar to load");
+        System.out.println("  --gameJar <jar>            Minecraft 1.20.1+ game jar to load");
         System.out.println("  --mainClass <class>        Override the game main class");
         System.out.println("  --no-remap                 Disable Quilt runtime remapping");
         System.out.println("  --no-mixin                 Disable Sponge Mixin");
@@ -149,5 +151,8 @@ public final class AbyssLauncher {
         System.out.println("  --dryRun                   Load mods and print a summary without starting Minecraft");
         System.out.println("  --generate-profiles <dir>  Generate Prism/MultiMC and vanilla launcher profiles and exit");
         System.out.println("  --install-vanilla <dir>    Install the vanilla launcher profile into a Minecraft directory and exit");
+        System.out.println();
+        System.out.println("Bundled runtime mappings target Minecraft " + AbyssConstants.minecraftVersion()
+                + "; remapping newer game versions needs matching mappings.");
     }
 }
